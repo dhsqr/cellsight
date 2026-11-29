@@ -3,6 +3,7 @@
 A C++17 library with a Python interface for estimating how much charge is left in a lithium-ion battery.
 
 ![How CellSight works](docs/assets/ekf_mindmap.png)
+
 *Closed-loop EKF estimation flow.*
 
 ## Core equations
@@ -11,27 +12,40 @@ You can't put a fuel gauge inside a cell. Simple Coulomb counting integrates cur
 
 **1. Terminal voltage** (`terminal_voltage`):
 
-$$V_k = \mathrm{OCV}(\mathrm{soc}_k, T_k) - (R_0 \cdot \mathrm{r0\_scale})\,I_k - v_{1,k} - v_{2,k}$$
+```math
+V_k = \mathrm{OCV}(\mathrm{soc}_k, T_k) - R_0 \cdot s_R \cdot I_k - v_{1,k} - v_{2,k}
+```
 
 **2. Predict step** (`ekf_predict`, Coulomb counting + 2-RC polarization + covariance):
 
-$$\mathrm{soc}^- = \mathrm{soc} - \frac{\eta \, I \, \Delta t}{3600 \, Q_{\mathrm{Ah}} \, \mathrm{cap\_scale}}, \qquad v_i^- = a_i v_i + R_i (1 - a_i) I \quad \left(a_i = e^{-\Delta t / (R_i C_i)},\; i \in \{1, 2\}\right)$$
+```math
+\mathrm{soc}^- = \mathrm{soc} - \frac{\eta I \Delta t}{3600 Q_{\mathrm{Ah}} s_Q}, \qquad v_i^- = a_i v_i + R_i (1 - a_i) I \quad \left(a_i = e^{-\Delta t / (R_i C_i)}, \quad i = 1, 2\right)
+```
 
-$$P^- = F_k P F_k^T + Q$$
+```math
+P^- = F_k P F_k^T + Q
+```
 
 **3. Update step** (`ekf_update`, voltmeter error, Kalman gain, state updates, Joseph covariance):
 
-$$y = V_{\mathrm{meas}} - \hat{V}, \qquad H_k = \left[\frac{\partial \mathrm{OCV}}{\partial \mathrm{soc}} - \frac{\partial R_0}{\partial \mathrm{soc}}\,\mathrm{r0\_scale}\,I,\; -1,\; -1\right], \qquad K = \frac{P^- H_k^T}{H_k P^- H_k^T + R}$$
+```math
+y = V_{\mathrm{meas}} - \hat{V}, \qquad H_k = \left[\frac{\partial \mathrm{OCV}}{\partial \mathrm{soc}} - \frac{\partial R_0}{\partial \mathrm{soc}} s_R I, \quad -1, \quad -1\right], \qquad K = \frac{P^- H_k^T}{H_k P^- H_k^T + R}
+```
 
-$$\mathrm{soc}^+ = \mathrm{soc}^- + K_{\mathrm{soc}} \, y, \qquad v_1^+ = v_1^- + K_{v1} \, y, \qquad v_2^+ = v_2^- + K_{v2} \, y$$
+```math
+\mathrm{soc}^+ = \mathrm{soc}^- + K_{\mathrm{soc}} y, \qquad v_1^+ = v_1^- + K_{v1} y, \qquad v_2^+ = v_2^- + K_{v2} y
+```
 
-$$P^+ = (I - K H_k) P^- (I - K H_k)^T + K R K^T$$
+```math
+P^+ = (I - K H_k) P^- (I - K H_k)^T + K R K^T
+```
 
-Where `I > 0` is discharge current, `v1, v2` capture fast and slow chemical polarization lag, `y` is the voltmeter surprise (`V_meas - V_hat`), and `P` is the `3x3` state uncertainty covariance.
+Where `I > 0` is discharge current, `s_Q` and `s_R` are capacity and resistance scale factors (`cap_scale`, `r0_scale`), `v1, v2` capture fast and slow chemical polarization lag, `y` is the voltmeter surprise (`V_meas - V_hat`), and `P` is the `3x3` state uncertainty covariance.
 
 ## Results & benchmark
 
 ![CellSight v0.1.0 benchmark and EKF plots](docs/assets/ekf_v0_1_hero.png)
+
 *Generated directly by [`examples/ekf_demo.py`](examples/ekf_demo.py) using synthetic NMC/LFP cell presets at 25 °C.*
 
 1. **Fixes drift (top left):** With a +50 mA current sensor bias and 10 mV voltage noise over 2 hours, Coulomb counting starts at the exact true charge (82%) and still drifts to **3.33% error**. CellSight starts 30% off (guessing 52%) and tracks within **0.26% RMSE** (0.05% final error).
