@@ -1,6 +1,6 @@
 # CellSight
 
-A C++17 library with a Python interface for estimating how much charge is left in a lithium-ion battery.
+A zero-malloc C++17 Extended Kalman Filter and 2-RC equivalent-circuit model for lithium-ion battery state estimation, with Python bindings.
 
 ![How CellSight works](docs/assets/ekf_mindmap.png)
 
