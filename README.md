@@ -1,60 +1,51 @@
 # CellSight
 
-A C++17 library with a Python interface for estimating how much charge is left in a lithium-ion battery.
+A C++17 library (with a Python wrapper) for estimating how much charge is left in a lithium-ion battery.
 
-![CellSight v0.1.0 plots](docs/assets/ekf_v0_1_hero.png)
+![CellSight v0.1.0 benchmark and EKF plots](docs/assets/ekf_v0_1_hero.png)
+*Generated directly by [`examples/ekf_demo.py`](examples/ekf_demo.py) using synthetic NMC/LFP cell presets at 25 °C.*
 
-## What this does
+## Why this exists
 
-You can't put a fuel gauge inside a lithium-ion cell. On a real EV or battery pack, the only things you can measure directly are current, temperature, and terminal voltage.
+You can't put a fuel gauge inside a lithium-ion cell. On a real battery pack, you only get current, temperature, and voltage from sensors.
 
-The simplest way to track charge is Coulomb counting: start with a guess and integrate the current going in and out over time. The problem is that even a small current-sensor bias (say +50 mA) adds up every second, and if your starting guess is off, it stays off forever.
+Adding up current over time (Coulomb counting) drifts whenever the current sensor has even a tiny bias, and it can never recover from a wrong starting guess. CellSight uses an **Extended Kalman Filter (EKF)** instead: every second it predicts what the battery's voltage should be, compares that to the real voltmeter reading, and nudges its charge estimate back on track.
 
-CellSight tracks charge in a closed loop instead. It models how a battery's voltage reacts to current using 2D lookup tables (for open-circuit voltage and internal resistances across charge and temperature) and a 2-RC circuit for the fast and slow chemical lags. Every second, an Extended Kalman Filter (EKF) predicts what the terminal voltage should read, compares that to the actual voltmeter measurement, and nudges the charge estimate back toward reality.
+## What the plots show
 
-## What's in the plots
+1. **Fixes drift (top left):** With a +50 mA current sensor bias and 10 mV voltage noise over 2 hours, Coulomb counting starts at the exact true charge (82%) and still drifts to **3.33% error**. CellSight starts 30% off (guessing 52%) and tracks within **0.26% RMSE** (0.05% final error).
+2. **NMC vs. LFP (top right):** LFP cells have an almost flat voltage curve between 20% and 80% charge, so voltage gives very little clue in the middle. The filter reflects that honestly: 2-sigma uncertainty stays near **10.6%** on LFP's flat plateau (vs. **1.8%** for NMC) and drops to **0.77%** once voltage falls sharply below 15%.
+3. **C++ vs. Python speed (bottom):** Because step `k` depends on step `k-1`, NumPy can't vectorize an EKF across time. Over 10,000 steps of identical math (`max diff = 1.0e-15`) on Apple Silicon, naive Python/NumPy (`np.searchsorted`) takes **635.9 ms** (`63.6 us/step`), an optimized Python/NumPy loop (`bisect` + fused lookup) takes **96.1 ms** (`9.61 us/step`), and CellSight's C++17 loop takes **2.37 ms** (`0.24 us/step`) with zero heap allocations: **~40x faster** than optimized Python and **~268x faster** than naive NumPy.
 
-**1. EKF vs. Coulomb counting (top left)**
-Over a 2-hour dynamic load with a +50 mA current bias and 10 mV of voltage noise, open-loop Coulomb counting starts at the exact true charge (82%) and still drifts to 3.33% error. CellSight starts 30% off (guessing 52% instead of 82%), locks onto the true curve, and finishes at 0.38% error.
+<details>
+<summary>Under the hood (C++ / BMS details)</summary>
 
-**2. Why LFP is harder than NMC (top right)**
-LFP batteries have an almost flat voltage curve between 20% and 80% charge, so the voltmeter barely changes as the cell drains. The filter reflects that honestly: its 2-sigma uncertainty stays around 10% across LFP's flat middle (compared to 1.7% for NMC), then drops sharply to 0.58% once the battery reaches the steep voltage knee near empty.
+- **Lookup tables (`Lut2D`):** 2D bilinear interpolation over `(soc, temp)` with edge clamping and exact `d_dx`.
+- **Circuit model (`ecm_step`, `terminal_voltage`, `simulate`):** Discrete 2-RC Thevenin model using `std::expm1` for small timesteps.
+- **EKF (`ekf_predict`, `ekf_update`, `run_ekf`):** Analytical state and measurement Jacobians checked against central finite differences (`< 1e-7`), symmetric Joseph-form covariance update so `P` stays positive-definite, and `0` heap allocations across 10,000 steps verified via `EIGEN_RUNTIME_NO_MALLOC`.
+- **Python bridge (`bindings/module.cpp`):** `pybind11` + Eigen bindings exposing the compiled C++ library directly to NumPy.
+- **Verification:** 34 Catch2 C++ tests (`-Wall -Wextra -Wpedantic`, clean under `ASan + UBSan`) and 5 `pytest` parity tests.
 
-**3. C++ vs. Python speed (bottom)**
-A Kalman filter has to run step by step because step `k` depends on step `k-1`. NumPy can't vectorize that loop over time, so Python pays interpreter overhead and allocates small arrays on the heap on every tick. Running the exact same 10,000-step math on Apple Silicon in C++17 with fixed-size stack matrices (`Eigen::Matrix3d`, zero heap allocations) drops runtime from 623 ms in Python/NumPy (`62.3 us/step`) to 1.95 ms in C++ (`0.20 us/step`), roughly 320x faster while matching Python to `1e-15`.
+</details>
 
-## Technical notes
+## Run it yourself
 
-If you want to dig into the C++ side:
-- `Lut2D` does bilinear interpolation over `(soc, temp)` with edge clamping and exact `d_dx`.
-- `ecm_step` and `terminal_voltage` solve the discrete 2-RC circuit using `std::expm1` so small timesteps don't lose precision.
-- `ekf_predict`, `ekf_update`, and `run_ekf` use analytical Jacobians checked against finite differences (`< 1e-7`), symmetric Joseph-form covariance updates so `P` stays positive-definite, and `0` heap allocations verified via `EIGEN_RUNTIME_NO_MALLOC` across 10,000 steps.
-- `bindings/module.cpp` wraps the C++ library with `pybind11` so you can install and call it from Python like any regular package.
-- Verified with 34 Catch2 C++ tests (0 warnings under `-Wall -Wextra -Wpedantic`, clean under ASan + UBSan) and 5 pytest parity tests.
-
-## Limitations and what's next
-
-This is `v0.1.0`, so two big simplifications are still in place: temperature is treated as a given input instead of being simulated from internal heating, and the NMC/LFP tables are synthetic presets rather than fitted to lab tests.
-
-Next up: a thermal model (internal heat generation + cell-to-cell heat conduction across a pack), online aging estimation (capacity fade and resistance growth), and fitting the lookup tables to public battery test data.
-
-## Build and run
-
-C++ tests only (no Python needed):
-
+**C++ tests (no Python needed):**
 ```bash
 cmake -S . -B build -DCELLSIGHT_BUILD_PYTHON=OFF -DCELLSIGHT_BUILD_TESTS=ON
 cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
-Install the Python package (compiles the C++ core automatically) and reproduce the plots:
-
+**Python package + plots:**
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install --no-build-isolation -e .
 pip install pytest matplotlib
 pytest -v
 python examples/ekf_demo.py
 ```
+
+## Current scope (`v0.1.0`)
+
+Temperature is currently an input rather than simulated from internal heat, and the NMC/LFP tables are synthetic presets. Next up: thermal modeling (internal heating + cell-to-cell conduction), aging/SOH tracking, and fitting tables to real public battery lab data.
