@@ -4,9 +4,10 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "cellsight"
-version = "0.0.1"
-description = "Cellsight – C++/Python process tools"
-requires-python = ">=3.8"
+version = "0.1.0"
+description = "C++17 lithium-ion battery cell & EV module digital twin with Python bindings"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24"]
 
 [tool.scikit-build]
 minimum-version = "build-system.requires"

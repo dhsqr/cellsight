@@ -1,5 +1,47 @@
-from ._core import add
+from ._core import (
+    EcmParams,
+    EcmState,
+    EkfConfig,
+    EkfCorrection,
+    EkfResult,
+    EkfState,
+    Lut2D,
+    SimulateResult,
+    ecm_step,
+    ekf_compute_gain,
+    ekf_measurement_jacobian,
+    ekf_predict,
+    ekf_state_jacobian,
+    ekf_update,
+    run_ekf,
+    simulate,
+    terminal_voltage,
+    validate,
+)
+from .presets import make_lfp_cell, make_nmc_cell
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"
 
-__all__ = ["add"]
+__all__ = [
+    "__version__",
+    "Lut2D",
+    "EcmParams",
+    "EcmState",
+    "validate",
+    "ecm_step",
+    "terminal_voltage",
+    "SimulateResult",
+    "simulate",
+    "EkfState",
+    "EkfConfig",
+    "EkfCorrection",
+    "EkfResult",
+    "ekf_state_jacobian",
+    "ekf_measurement_jacobian",
+    "ekf_compute_gain",
+    "ekf_predict",
+    "ekf_update",
+    "run_ekf",
+    "make_nmc_cell",
+    "make_lfp_cell",
+]
