@@ -1,5 +1,6 @@
 #include "cellsight/ekf.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -25,7 +26,9 @@ EkfState apply_correction(const EkfState& state,
                           double R)
 {
     EkfState next;
-    next.x.soc = state.x.soc + corr.K(0) * corr.innovation;
+    // A real cell cannot hold less than 0% or more than 100% charge. Outside that
+    // range the voltage table stays flat, so nothing would pull the estimate back.
+    next.x.soc = std::clamp(state.x.soc + corr.K(0) * corr.innovation, 0.0, 1.0);
     next.x.v1 = state.x.v1 + corr.K(1) * corr.innovation;
     next.x.v2 = state.x.v2 + corr.K(2) * corr.innovation;
 

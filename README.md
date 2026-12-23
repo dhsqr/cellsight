@@ -40,7 +40,7 @@ y = V_{\mathrm{meas}} - \hat{V}, \qquad H_k = \left[\frac{\partial \mathrm{OCV}}
 P^+ = (I - K H_k) P^- (I - K H_k)^T + K R K^T
 ```
 
-Where `I > 0` is discharge current, `s_Q` and `s_R` are capacity and resistance scale factors (`cap_scale`, `r0_scale`), `v1, v2` capture fast and slow chemical polarization lag, `y` is the voltmeter surprise (`V_meas - V_hat`), and `P` is the `3x3` state uncertainty covariance.
+Where `I > 0` is discharge current, `s_Q` and `s_R` are capacity and resistance scale factors (`cap_scale`, `r0_scale`), `v1, v2` capture fast and slow chemical polarization lag, `y` is the voltmeter surprise (`V_meas - V_hat`), and `P` is the `3x3` state uncertainty covariance. After each update, `soc` is limited to the range 0 to 1 (0 to 100% charge), because a real cell cannot go outside it.
 
 ## Results & benchmark
 
@@ -59,7 +59,7 @@ Where `I > 0` is discharge current, `s_Q` and `s_R` are capacity and resistance 
 - **Circuit model (`ecm_step`, `terminal_voltage`, `simulate`):** Discrete 2-RC Thevenin model using `std::expm1` for small timesteps.
 - **EKF (`ekf_predict`, `ekf_update`, `run_ekf`):** Analytical state and measurement Jacobians checked against central finite differences (`< 1e-7`), symmetric Joseph-form covariance update so `P` stays positive-definite, and `0` heap allocations across 10,000 steps verified via `EIGEN_RUNTIME_NO_MALLOC`.
 - **Python bridge (`bindings/module.cpp`):** `pybind11` + Eigen bindings exposing the compiled C++ library directly to NumPy.
-- **Verification:** 34 Catch2 C++ tests (`-Wall -Wextra -Wpedantic`, clean under `ASan + UBSan`) and 5 `pytest` parity tests.
+- **Verification:** 35 Catch2 C++ tests (`-Wall -Wextra -Wpedantic`, clean under `ASan + UBSan`) and 5 `pytest` parity tests.
 
 </details>
 

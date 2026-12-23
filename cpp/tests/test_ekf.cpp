@@ -542,6 +542,41 @@ TEST_CASE("run_ekf beats open-loop Coulomb counting under +50 mA current bias")
     REQUIRE(ekf_final_err < 0.25 * cc_final_err);
 }
 
+TEST_CASE("run_ekf keeps a full battery at rest between 0 and 100% charge")
+{
+    constexpr Eigen::Index n_steps = 3600;  // 1 hour at 1 Hz
+    constexpr double dt_s = 1.0;
+
+    const Eigen::VectorXd current = Eigen::VectorXd::Zero(n_steps);  // at rest
+    const Eigen::VectorXd temp = Eigen::VectorXd::Constant(n_steps, 25.0);
+
+    // Same filter settings as the drift test in examples/ekf_demo.py.
+    EkfConfig cfg;
+    cfg.Q = Eigen::Vector3d(1e-6, 1e-6, 1e-6).asDiagonal();
+    cfg.R = 1e-4;  // (10 mV)^2
+
+    EkfState init;
+    init.x = EcmState{1.0, 0.0, 0.0};  // the correct starting charge: 100%
+    init.P = Eigen::Vector3d(0.12, 1e-3, 1e-3).asDiagonal();
+
+    for (const EcmParams& cell : {make_nmc_cell(), make_lfp_cell()}) {
+        // The true voltage never changes. Only the sensor noise does.
+        const double v_true = terminal_voltage(cell, init.x, 0.0, 25.0);
+        std::mt19937_64 rng(42);
+        std::normal_distribution<double> v_noise(0.0, 0.010);  // 10 mV
+
+        Eigen::VectorXd voltage(n_steps);
+        for (Eigen::Index k = 0; k < n_steps; ++k) {
+            voltage(k) = v_true + v_noise(rng);
+        }
+
+        const EkfResult res = run_ekf(cell, cfg, init, current, temp, voltage, dt_s);
+
+        CHECK(res.states.col(0).maxCoeff() <= 1.0);
+        CHECK(res.states.col(0).minCoeff() > 0.95);  // never more than 5 points off
+    }
+}
+
 TEST_CASE("NMC vs LFP observability: LFP plateau exhibits wider SOC uncertainty")
 {
     const EcmParams nmc = make_nmc_cell();
